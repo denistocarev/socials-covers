@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0c080c">
+<title>Covers</title>
+<style>
+  :root { --bg:#0c080c; --card:#18121a; --line:#2a2230; --text:#f2eef2; --dim:#9a90a0; --red:#d4202c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 -apple-system, system-ui, sans-serif; padding:16px 14px calc(110px + env(safe-area-inset-bottom)); }
+  header { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:4px; }
+  h1 { font-size:22px; margin:0; letter-spacing:.02em; }
+  .count { color:var(--dim); font-size:14px; }
+  .tabs { display:flex; gap:8px; margin:12px 0 14px; }
+  .tabs button { flex:1; background:var(--card); color:var(--dim); border:1px solid var(--line); border-radius:10px; padding:9px; font:inherit; font-size:14px; }
+  .tabs button.on { color:var(--text); border-color:var(--red); }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .item { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .item.done { opacity:.45; }
+  .item img { display:block; width:100%; aspect-ratio:9/16; object-fit:cover; background:#000; }
+  .meta { padding:8px 9px 10px; }
+  .title { font-size:13px; font-weight:600; min-height:2.6em; }
+  .date { color:var(--dim); font-size:12px; margin:2px 0 8px; }
+  .row { display:flex; gap:6px; }
+  .row a, .row button { flex:1; text-align:center; font:inherit; font-size:13px; padding:7px 4px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--text); text-decoration:none; }
+  .row button.mark { border-color:var(--red); }
+  .bar { position:fixed; left:0; right:0; bottom:0; padding:12px 14px calc(12px + env(safe-area-inset-bottom)); background:rgba(12,8,12,.94); border-top:1px solid var(--line); display:flex; gap:10px; }
+  .bar button { flex:1; font:inherit; font-weight:600; padding:13px; border-radius:12px; border:0; }
+  #save { background:var(--red); color:#fff; }
+  #save:disabled { opacity:.5; }
+  #allDone { background:var(--card); color:var(--text); border:1px solid var(--line); }
+  .empty { color:var(--dim); text-align:center; padding:40px 10px; }
+  .note { color:var(--dim); font-size:13px; margin:0 0 12px; }
+</style>
+</head>
+<body>
+<header><h1>Covers</h1><span class="count" id="count"></span></header>
+<div class="tabs" id="accts"></div>
+<div class="tabs">
+  <button id="tabTodo" class="on">To swap</button>
+  <button id="tabDone">Done</button>
+</div>
+<p class="note" id="note">Next batch of 10. Save them, swap each in Instagram (Open reel), tap Done, then delete them from Photos.</p>
+<div class="grid" id="grid"></div>
+<div class="bar">
+  <button id="save" disabled>Loading…</button>
+  <button id="allDone">Mark batch done</button>
+</div>
+<script>
+const BATCH = 10, KEY = 'covers-done-v1';
+const NAMES = { forgedincalm: 'Forged in Calm', presentandreal: 'Present & Real' };
+let data = {}, acct = localStorage.getItem('covers-acct') || 'forgedincalm', all = [], view = 'todo', files = [];
+const done = new Set(JSON.parse(localStorage.getItem(KEY) || '[]'));
+const store = () => localStorage.setItem(KEY, JSON.stringify([...done]));
+const $ = id => document.getElementById(id);
+
+function batch() { return all.filter(c => !done.has(c.file)).slice(0, BATCH); }
+
+async function preload(list) {
+  // iOS only opens the share sheet from a tap if the files are already in memory.
+  $('save').disabled = true; $('save').textContent = 'Loading…';
+  files = await Promise.all(list.map(async c => {
+    const b = await fetch(c.src).then(r => r.blob());
+    return new File([b], c.file.split('/').pop(), { type: 'image/jpeg' });
+  }));
+  $('save').disabled = !files.length;
+  $('save').textContent = files.length ? `Save ${files.length} to Photos` : 'Nothing to save';
+}
+
+function render() {
+  const todo = all.filter(c => !done.has(c.file));
+  $('count').textContent = `${todo.length} to swap · ${done.size} done`;
+  $('tabTodo').classList.toggle('on', view === 'todo');
+  $('tabDone').classList.toggle('on', view === 'done');
+  $('note').style.display = view === 'todo' ? '' : 'none';
+  const list = view === 'todo' ? batch() : all.filter(c => done.has(c.file)).reverse();
+  $('grid').innerHTML = list.length ? '' : `<div class="empty">${view === 'todo' ? 'All caught up. New covers show up here.' : 'Nothing marked done yet.'}</div>`;
+  for (const c of list) {
+    const el = document.createElement('div');
+    el.className = 'item' + (done.has(c.file) ? ' done' : '');
+    el.innerHTML = `<img loading="lazy" src="${c.src}" alt="">
+      <div class="meta"><div class="title"></div><div class="date">${c.date}</div>
+      <div class="row"><a href="https://www.instagram.com/reel/${c.ig}/">Open reel</a>
+      <button class="mark">${done.has(c.file) ? 'Undo' : 'Done'}</button></div></div>`;
+    el.querySelector('.title').textContent = c.title;
+    el.querySelector('.mark').onclick = () => { done.has(c.file) ? done.delete(c.file) : done.add(c.file); store(); refresh(); };
+    $('grid').appendChild(el);
+  }
+}
+
+function tabs() {
+  $('accts').innerHTML = '';
+  for (const a of Object.keys(data)) {
+    const b = document.createElement('button');
+    b.textContent = NAMES[a] || a; b.className = a === acct ? 'on' : '';
+    b.onclick = () => { acct = a; localStorage.setItem('covers-acct', a); load(); };
+    $('accts').appendChild(b);
+  }
+}
+function load() {
+  if (!data[acct]) acct = Object.keys(data)[0];
+  all = (data[acct] || []).map(c => ({ ...c, file: `${acct}/${c.file}`, src: `covers/${acct}/${c.file}` }));
+  tabs(); refresh();
+}
+function refresh() { render(); preload(batch()); }
+
+$('save').onclick = async () => {
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); } catch (e) {}
+  } else {
+    for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); }
+  }
+};
+$('allDone').onclick = () => { batch().forEach(c => done.add(c.file)); store(); refresh(); };
+$('tabTodo').onclick = () => { view = 'todo'; render(); };
+$('tabDone').onclick = () => { view = 'done'; render(); };
+
+fetch('covers.json', { cache: 'no-store' }).then(r => r.json()).then(j => {
+  data = j; load();
+});
+</script>
+</body>
+</html>
